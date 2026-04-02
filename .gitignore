@@ -1,0 +1,33 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environments
+.venv/
+venv/
+env/
+bin/
+lib/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+
+# IDEs and Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Project Specific
+# Keeps your results folder out of git if it contains large CSVs/images
+results/
+
+# Claude Dev / AI tool local settings
+.claude/
+
+# OS generated files
+.DS_Store
+Thumbs.db
