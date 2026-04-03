@@ -20,12 +20,12 @@ from statsmodels.stats.anova import anova_lm
 EXCEL_PATH = "C:/Users/alan8/Desktop/rotarod test.xlsx"
 
 # Group A (e.g. WT)
-SHEET_A = "20260318 WT"
-LABEL_A = "WT week10"
+SHEET_A = "20260331 WT"
+LABEL_A = "WT week12"
 
 # Group B (e.g. KO)
-SHEET_B = "20260318 KO"
-LABEL_B = "KO week10"
+SHEET_B = "20260331 KO"
+LABEL_B = "KO week12"
 
 # Analysis mode — pick one:
 #   "basic"      — 2-way ANOVA (Group × Day), no sex column required, 2-line plot
@@ -105,11 +105,34 @@ def _build_title(label_a: str, label_b: str, mode: str, override: str) -> str:
     return f"Rotarod: {label_a} vs {label_b} — {mode_desc.get(mode, mode)}"
 
 
-def _build_output_path(label_a: str, label_b: str, mode: str, folder: str, override: str) -> str:
+def _build_output_path(label_a: str, label_b: str, mode: str, folder: str, override: str, date_prefix: str = "") -> str:
     """Return full output path. Creates folder if needed. Uses override or auto-name."""
     os.makedirs(folder, exist_ok=True)
-    filename = override.strip() if override.strip() else f"{_slugify(label_a)}_vs_{_slugify(label_b)}_{mode}.png"
+    if override.strip():
+        filename = override.strip()
+    else:
+        base = f"{_slugify(label_a)}_vs_{_slugify(label_b)}_{mode}.png"
+        filename = f"{date_prefix}_{base}" if date_prefix else base
     return os.path.join(folder, filename)
+
+
+def _format_anova_table(table: pd.DataFrame) -> pd.DataFrame:
+    """Prepare a statsmodels ANOVA table for display (reset index, round numbers)."""
+    t = table.reset_index().rename(columns={
+        "index": "Effect",
+        "sum_sq": "SS",
+        "df": "df",
+        "F": "F",
+        "PR(>F)": "p",
+    })
+    keep = [c for c in ["Effect", "SS", "df", "F", "p"] if c in t.columns]
+    t = t[keep].copy()
+    for col, fmt in [("SS", "{:.1f}"), ("F", "{:.3f}"), ("p", "{:.4f}")]:
+        if col in t.columns:
+            t[col] = t[col].apply(lambda v: fmt.format(v) if pd.notna(v) else "—")
+    if "df" in t.columns:
+        t["df"] = t["df"].apply(lambda v: f"{v:.1f}" if pd.notna(v) else "—")
+    return t
 
 
 # ---------------------------------------------------------------------------
@@ -171,14 +194,6 @@ def two_way_anova_group_day(df: pd.DataFrame):
     """2-way ANOVA: lat ~ Group * Day."""
     model = smf.ols("lat ~ C(Group) * C(Day)", data=df).fit()
     table = anova_lm(model, typ=2)
-    print("\n" + "=" * 70)
-    print("2-way ANOVA (Group × Day)")
-    print("=" * 70)
-    print(table)
-    for effect in table.index:
-        p = table.loc[effect, "PR(>F)"]
-        if pd.notna(p) and p < 0.05:
-            print(f"  → {effect}: p = {p:.4f} {_p_to_stars(p)}")
     return model, table
 
 
@@ -186,14 +201,6 @@ def three_way_anova_group_day_sex(df: pd.DataFrame):
     """3-way ANOVA: lat ~ Group * Day * Sex."""
     model = smf.ols("lat ~ C(Group) * C(Day) * C(Sex)", data=df).fit()
     table = anova_lm(model, typ=2)
-    print("\n" + "=" * 70)
-    print("3-way ANOVA (Group × Day × Sex)")
-    print("=" * 70)
-    print(table)
-    for effect in table.index:
-        p = table.loc[effect, "PR(>F)"]
-        if pd.notna(p) and p < 0.05:
-            print(f"  → {effect}: p = {p:.4f} {_p_to_stars(p)}")
     return model, table
 
 
@@ -408,6 +415,43 @@ def plot_group_sex_over_days(
     print(f"Saved plot to: {out_png}")
 
 
+def save_stats_table_png(sections: list, out_png: str):
+    """Render a list of (title, DataFrame) sections as a stacked table image.
+
+    Saves to out_png with '.png' replaced by '_table.png'.
+    """
+    stem = out_png[:-4] if out_png.endswith(".png") else out_png
+    table_png = stem + "_table.png"
+
+    n = len(sections)
+    fig = plt.figure(figsize=(10, 2.2 * n + 0.6))
+
+    for i, (heading, df) in enumerate(sections):
+        ax = fig.add_subplot(n, 1, i + 1)
+        ax.axis("off")
+        ax.set_title(heading, fontsize=9, fontweight="bold", loc="left", pad=4)
+
+        col_labels = list(df.columns)
+        cell_text = [[str(v) for v in row] for row in df.itertuples(index=False)]
+        tbl = ax.table(
+            cellText=cell_text,
+            colLabels=col_labels,
+            loc="center",
+            cellLoc="center",
+        )
+        tbl.auto_set_font_size(False)
+        tbl.set_fontsize(8)
+        tbl.auto_set_column_width(range(len(col_labels)))
+        for j in range(len(col_labels)):
+            tbl[0, j].set_facecolor("#d0d8e8")
+            tbl[0, j].set_text_props(fontweight="bold")
+
+    fig.tight_layout(pad=1.2)
+    fig.savefig(table_png, dpi=200, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Saved stats table to: {table_png}")
+
+
 # ---------------------------------------------------------------------------
 # Analysis orchestration
 # ---------------------------------------------------------------------------
@@ -423,17 +467,18 @@ def run_basic(
                                load_sex=False, header_row_is_second_row=header_row_is_second_row)
     df = pd.concat([df_a, df_b], ignore_index=True)
 
-    two_way_anova_group_day(df)
+    _, anova_tbl = two_way_anova_group_day(df)
 
     day_order = sorted(df["Day"].unique(), key=lambda x: int(x.replace("Day", "")))
     summ = summarize_mean_sem(df, day_order=day_order)
 
     sig_df = per_day_group_comparison(df, label_a, label_b, day_order)
-    print("\n" + "=" * 70)
-    print(f"Per-day comparison (Welch t-test: {label_a} vs {label_b})")
-    print("  * p<0.05,  ** p<0.01,  *** p<0.001,  ns = not significant")
-    print("=" * 70)
-    print(sig_df.to_string(index=False))
+
+    sections = [
+        ("2-way ANOVA (Group × Day)", _format_anova_table(anova_tbl)),
+        (f"Per-day Welch t-test: {label_a} vs {label_b}  (* p<0.05  ** p<0.01  *** p<0.001)", sig_df),
+    ]
+    save_stats_table_png(sections, out_png)
 
     plot_groups_over_days(
         summ, group_order=[label_a, label_b], day_order=day_order,
@@ -452,32 +497,25 @@ def run_sex_pooled(
                                load_sex=True, header_row_is_second_row=header_row_is_second_row)
     df = pd.concat([df_a, df_b], ignore_index=True)
 
-    print("\n" + "=" * 70)
-    print("Sample counts by Group and Sex")
-    print("=" * 70)
-    print(df.groupby(["Group", "Sex"])["lat"].count())
-
-    three_way_anova_group_day_sex(df)
+    counts_df = df.groupby(["Group", "Sex"])["lat"].count().reset_index(name="n")
+    _, anova_tbl = three_way_anova_group_day_sex(df)
 
     day_order = sorted(df["Day"].unique(), key=lambda x: int(x.replace("Day", "")))
     summ = summarize_mean_sem(df, day_order=day_order)
 
     sig_df_group = per_day_group_comparison(df, label_a, label_b, day_order)
-    print("\n" + "=" * 70)
-    print(f"Per-day comparison (Welch t-test: {label_a} vs {label_b})")
-    print("  * p<0.05,  ** p<0.01,  *** p<0.001,  ns = not significant")
-    print("=" * 70)
-    print(sig_df_group.to_string(index=False))
-
     sex_sig_df = per_day_sex_comparison(
         df, sex_a="Male", sex_b="Female",
         day_order=day_order, group_order=[label_a, label_b],
     )
-    print("\n" + "=" * 70)
-    print("Per-day, per-group comparison (Male vs Female)")
-    print("  * p<0.05,  ** p<0.01,  *** p<0.001,  ns = not significant")
-    print("=" * 70)
-    print(sex_sig_df.to_string(index=False))
+
+    sections = [
+        ("Sample counts", counts_df),
+        ("3-way ANOVA (Group × Day × Sex)", _format_anova_table(anova_tbl)),
+        (f"Per-day Welch t-test: {label_a} vs {label_b}  (* p<0.05  ** p<0.01  *** p<0.001)", sig_df_group),
+        ("Per-day Male vs Female t-test  (* p<0.05  ** p<0.01  *** p<0.001)", sex_sig_df),
+    ]
+    save_stats_table_png(sections, out_png)
 
     plot_groups_over_days(
         summ, group_order=[label_a, label_b], day_order=day_order,
@@ -496,12 +534,8 @@ def run_sex_split(
                                load_sex=True, header_row_is_second_row=header_row_is_second_row)
     df = pd.concat([df_a, df_b], ignore_index=True)
 
-    print("\n" + "=" * 70)
-    print("Sample counts by Group and Sex")
-    print("=" * 70)
-    print(df.groupby(["Group", "Sex"])["lat"].count())
-
-    three_way_anova_group_day_sex(df)
+    counts_df = df.groupby(["Group", "Sex"])["lat"].count().reset_index(name="n")
+    _, anova_tbl = three_way_anova_group_day_sex(df)
 
     day_order = sorted(df["Day"].unique(), key=lambda x: int(x.replace("Day", "")))
     sex_order = [s for s in ["Female", "Male"] if s in df["Sex"].unique()]
@@ -509,21 +543,18 @@ def run_sex_split(
         sex_order = sorted(df["Sex"].unique())
 
     sig_df_group = per_day_group_comparison(df, label_a, label_b, day_order)
-    print("\n" + "=" * 70)
-    print(f"Per-day comparison (Welch t-test: {label_a} vs {label_b})")
-    print("  * p<0.05,  ** p<0.01,  *** p<0.001,  ns = not significant")
-    print("=" * 70)
-    print(sig_df_group.to_string(index=False))
-
     sex_sig_df = per_day_sex_comparison(
         df, sex_a="Male", sex_b="Female",
         day_order=day_order, group_order=[label_a, label_b],
     )
-    print("\n" + "=" * 70)
-    print("Per-day, per-group comparison (Male vs Female)")
-    print("  * p<0.05,  ** p<0.01,  *** p<0.001,  ns = not significant")
-    print("=" * 70)
-    print(sex_sig_df.to_string(index=False))
+
+    sections = [
+        ("Sample counts", counts_df),
+        ("3-way ANOVA (Group × Day × Sex)", _format_anova_table(anova_tbl)),
+        (f"Per-day Welch t-test: {label_a} vs {label_b}  (* p<0.05  ** p<0.01  *** p<0.001)", sig_df_group),
+        ("Per-day Male vs Female t-test  (* p<0.05  ** p<0.01  *** p<0.001)", sex_sig_df),
+    ]
+    save_stats_table_png(sections, out_png)
 
     summ = summarize_mean_sem_by_sex(df, day_order=day_order, sex_order=sex_order)
     plot_group_sex_over_days(
@@ -538,7 +569,9 @@ def run_sex_split(
 
 if __name__ == "__main__":
     _title = _build_title(LABEL_A, LABEL_B, ANALYSIS_MODE, PLOT_TITLE)
-    _out_png = _build_output_path(LABEL_A, LABEL_B, ANALYSIS_MODE, OUTPUT_FOLDER, OUTPUT_PNG)
+    _sheet_a_parts = SHEET_A.split()
+    _date_prefix = _sheet_a_parts[0] if _sheet_a_parts and _sheet_a_parts[0].isdigit() else ""
+    _out_png = _build_output_path(LABEL_A, LABEL_B, ANALYSIS_MODE, OUTPUT_FOLDER, OUTPUT_PNG, date_prefix=_date_prefix)
 
     _common = dict(
         excel_path=EXCEL_PATH,

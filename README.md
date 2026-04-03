@@ -78,18 +78,29 @@ HEADER_ROW_IS_SECOND_ROW = True
 | `"sex_pooled"` | 3-way (Group × Day × Sex) | 2 lines — group means, sexes pooled |
 | `"sex_split"` | 3-way (Group × Day × Sex) | 4 lines — WT-Female, WT-Male, KO-Female, KO-Male |
 
-`"sex_pooled"` and `"sex_split"` produce the same console output:
-1. Sample counts by Group × Sex
-2. 3-way ANOVA table with significant effects highlighted
-3. Per-day Group A vs Group B t-test table
-4. Per-day Male vs Female t-test table (within each group)
+`"sex_pooled"` and `"sex_split"` both produce the same output files (see below).
 
 ## Output
 
-All plots are saved to the `results/` folder as 300 dpi PNG files.
+Each run saves two PNG files to the `results/` folder:
 
-When `PLOT_TITLE` and `OUTPUT_PNG` are left empty, names are auto-generated from the labels and mode, e.g.:
+| File | Contents |
+|------|----------|
+| `<name>.png` | Line plot with SEM error bars and significance stars (300 dpi) |
+| `<name>_table.png` | Stats tables image: ANOVA results, per-day t-tests, sample counts (200 dpi) |
+
+When `PLOT_TITLE` and `OUTPUT_PNG` are left empty, filenames are auto-generated from the sheet date, labels, and mode. The date prefix is extracted from `SHEET_A` (e.g. `"20260331 WT"` → `20260331`):
 
 ```
-results/WT_week10_vs_KO_week10_sex_split.png
+results/20260331_WT_week12_vs_KO_week12_sex_split.png
+results/20260331_WT_week12_vs_KO_week12_sex_split_table.png
 ```
+
+The stats table image includes (per mode):
+
+| Section | `basic` | `sex_pooled` / `sex_split` |
+|---------|---------|---------------------------|
+| Sample counts by Group × Sex | — | ✓ |
+| ANOVA table | 2-way | 3-way |
+| Per-day Group A vs B t-test | ✓ | ✓ |
+| Per-day Male vs Female t-test | — | ✓ |

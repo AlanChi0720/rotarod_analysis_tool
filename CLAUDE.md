@@ -32,7 +32,7 @@ Edit only the `CONFIG` block at the top of `rotarod_compare.py`:
 | `SHEET_B` / `LABEL_B` | Excel sheet name and display label for Group B |
 | `ANALYSIS_MODE` | `"basic"` / `"sex_pooled"` / `"sex_split"` (see below) |
 | `PLOT_TITLE` | Leave `""` to auto-generate from labels + mode |
-| `OUTPUT_PNG` | Leave `""` to auto-generate (e.g. `WT_week10_vs_KO_week10_sex_split.png`) |
+| `OUTPUT_PNG` | Leave `""` to auto-generate (e.g. `20260331_WT_week12_vs_KO_week12_sex_split.png`) |
 | `OUTPUT_FOLDER` | Subfolder for output PNGs, default `"results"` — created automatically |
 | `Y_AXIS_LIMIT` | `None` to auto-scale, or e.g. `(0, 450)` |
 | `HEADER_ROW_IS_SECOND_ROW` | `True` if row 0 of each sheet is a title row and headers are on row 1 |
@@ -45,17 +45,17 @@ Edit only the `CONFIG` block at the top of `rotarod_compare.py`:
 | `"sex_pooled"` | 3-way (Group × Day × Sex) | 2 lines — group means, sexes pooled |
 | `"sex_split"` | 3-way (Group × Day × Sex) | 4 lines — WT-Female, WT-Male, KO-Female, KO-Male |
 
-`"sex_pooled"` and `"sex_split"` both print: sample counts, 3-way ANOVA table, per-day group t-test table, and per-day within-group Male vs Female t-test table.
+`"sex_pooled"` and `"sex_split"` both save to the stats table PNG: sample counts, 3-way ANOVA table, per-day group t-test table, and per-day within-group Male vs Female t-test table.
 
 ## Code architecture
 
 All logic lives in `rotarod_compare.py`, organized in dependency order:
 
-1. **Utilities** (`_normalize_sex`, `_p_to_stars`, `_nice_ylim`, `_slugify`, `_build_title`, `_build_output_path`)
+1. **Utilities** (`_normalize_sex`, `_p_to_stars`, `_nice_ylim`, `_slugify`, `_build_title`, `_build_output_path`, `_format_anova_table`)
 2. **Data loading** — `load_rotarod_sheet()`: single unified loader; pass `load_sex=True` to read and normalize the sex column
 3. **Statistics** — `two_way_anova_group_day`, `three_way_anova_group_day_sex`, `per_day_group_comparison`, `per_day_sex_comparison`
 4. **Summarization** — `summarize_mean_sem` (Group × Day), `summarize_mean_sem_by_sex` (Group × Sex × Day)
-5. **Plots** — `plot_groups_over_days` (2-line), `plot_group_sex_over_days` (4-line)
+5. **Plots** — `plot_groups_over_days` (2-line), `plot_group_sex_over_days` (4-line), `save_stats_table_png` (stats tables image)
 6. **Orchestrators** — `run_basic`, `run_sex_pooled`, `run_sex_split`; each wires together steps 2–5 for one mode
 7. **`__main__` dispatch** — reads CONFIG, calls the right `run_*` function
 
